@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tumbleworks 3D — Sandbox Fisika</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #87c5eb; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #game-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+
+  .panel { background: rgba(20,28,40,0.88); border: 1px solid rgba(255,255,255,0.25); border-radius: 12px; color: #f4f7fa; }
+
+  /* Top HUD: goal + score, compact. */
+  #hud { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); display: none; gap: 14px; align-items: center; padding: 8px 14px; font-size: 14px; white-space: nowrap; z-index: 10; }
+  #hud.show { display: flex; }
+  #hud .goal { color: #ffd166; font-weight: 700; }
+  #hud span { color: #f4f7fa; }
+  #hud .muted { color: #b9c4d0; }
+
+  /* Quake banner. */
+  #banner { position: fixed; top: 58px; left: 50%; transform: translateX(-50%); padding: 6px 18px; font-size: 20px; font-weight: 800; letter-spacing: 2px; color: #fff; background: rgba(255,93,93,0.9); border-radius: 8px; display: none; z-index: 10; }
+  #banner.show { display: block; }
+
+  /* Bottom toolbar: compact, wraps, always fully inside the viewport. */
+  #toolbar { position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); display: none; flex-direction: column; gap: 6px; align-items: center; padding: 8px 10px; max-width: calc(100vw - 24px); z-index: 10; }
+  #toolbar.show { display: flex; }
+  #toolbar .row { display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; }
+  #toolbar button { font-family: inherit; font-size: 13px; padding: 6px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.25); background: rgba(255,255,255,0.08); color: #f4f7fa; cursor: pointer; white-space: nowrap; }
+  #toolbar button:hover { background: rgba(255,255,255,0.2); }
+  #toolbar button.active { background: #ffd166; color: #1c2430; border-color: #ffd166; font-weight: 700; }
+  #toolbar button.action { background: rgba(255,209,102,0.15); }
+  #toolbar button.danger { background: rgba(255,93,93,0.18); }
+  #toolbar .sep { width: 1px; background: rgba(255,255,255,0.25); margin: 2px 3px; }
+
+  /* Title screen. */
+  #title { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; z-index: 20; background: rgba(10,16,26,0.45); }
+  #title.show { display: flex; }
+  #title .card { max-width: 520px; margin: 0 16px; padding: 28px 32px; text-align: center; }
+  #title h1 { font-size: 44px; letter-spacing: 1px; color: #ffd166; margin-bottom: 4px; }
+  #title h2 { font-size: 16px; font-weight: 600; color: #b9c4d0; margin-bottom: 14px; }
+  #title p { font-size: 14px; line-height: 1.55; color: #f4f7fa; margin-bottom: 10px; }
+  #title .keys { font-size: 13px; color: #b9c4d0; margin-bottom: 18px; line-height: 1.7; }
+  #title button, #paused button, #result button { font-family: inherit; font-size: 16px; font-weight: 700; padding: 10px 26px; border-radius: 10px; border: none; background: #ffd166; color: #1c2430; cursor: pointer; }
+  #title button:hover, #paused button:hover, #result button:hover { filter: brightness(1.08); }
+
+  /* Paused overlay. */
+  #paused { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; z-index: 20; background: rgba(10,16,26,0.5); }
+  #paused.show { display: flex; }
+  #paused .card { padding: 24px 32px; text-align: center; }
+  #paused h2 { font-size: 26px; margin-bottom: 14px; color: #ffd166; }
+
+  /* Result panel. */
+  #result { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); display: none; z-index: 20; padding: 22px 28px; text-align: center; min-width: 320px; }
+  #result.show { display: block; }
+  #result h2 { font-size: 26px; color: #ffd166; margin-bottom: 10px; }
+  #result .big { font-size: 40px; font-weight: 800; color: #fff; margin-bottom: 6px; }
+  #result .stats { font-size: 14px; line-height: 1.7; color: #b9c4d0; margin-bottom: 16px; }
+  #result .stats b { color: #f4f7fa; }
+  #result .row { display: flex; gap: 10px; justify-content: center; }
+  #result button.ghost { background: rgba(255,255,255,0.12); color: #f4f7fa; }
+</style>
+</head>
+<body>
+<canvas id="game-canvas"></canvas>
+
+<div id="hud" class="panel">
+  <span class="goal">🎯 Bangun menara setinggi 6 m, lalu tahan GEMPA</span>
+  <span id="hud-height">Tinggi: 0.0 m</span>
+  <span id="hud-parts">Bagian: 0</span>
+  <span id="hud-score">Skor: 0</span>
+  <span id="hud-best" class="muted">Terbaik: 0</span>
+</div>
+
+<div id="banner"></div>
+
+<div id="toolbar" class="panel">
+  <div class="row">
+    <button data-tool="crate" title="Peti (1)">📦 Peti</button>
+    <button data-tool="plank" title="Balok kayu (2)">🪵 Balok</button>
+    <button data-tool="ball" title="Bola (3)">🔴 Bola</button>
+    <button data-tool="wheel" title="Roda (4)">🛞 Roda</button>
+    <button data-tool="ramp" title="Landasan (5)">📐 Landasan</button>
+    <button data-tool="cart" title="Gerobak (6)">🛒 Gerobak</button>
+    <button data-tool="balloon" title="Balon (7)">🎈 Balon</button>
+    <button data-tool="bomb" title="Bom (8)">💣 Bom</button>
+    <button data-tool="erase" title="Hapus (9)">🧽 Hapus</button>
+    <button data-tool="grab" title="Tarik (0)">✋ Tarik</button>
+  </div>
+  <div class="row">
+    <button id="btn-gravity" class="action" title="Ubah gravitasi (G)">Gravitasi ↓</button>
+    <button id="btn-wind" class="action" title="Ubah angin (W)">Angin –</button>
+    <button id="btn-quake" class="action danger" title="Gempa! (Q)">💥 GEMPA</button>
+    <button id="btn-challenge" class="action" title="Mulai tantangan menara (T)">🏆 Tantangan</button>
+    <button id="btn-clear" class="action" title="Bersihkan semua (C)">🧹 Bersihkan</button>
+    <button id="btn-sound" class="action" title="Suara">Suara: Nyala</button>
+  </div>
+</div>
+
+<div id="title">
+  <div class="card panel">
+    <h1>TUMBLEWORKS 3D</h1>
+    <h2>Sandbox Fisika 3D — bangun, runtuhkan, ulangi</h2>
+    <p>7 bagian bangunan · 10 alat · 3 mode gravitasi · 3 mode angin · gempa · tantangan menara</p>
+    <p>Bangun menara, jembatan, dan kendaraan dari peti, balok, roda, dan gerobak. Lalu uji dengan <b>gempa</b>, <b>gravitasi terbalik</b>, dan <b>bom</b>. Menara yang bertahan di atas 6 meter menang.</p>
+    <p class="keys">Klik kiri: bangun &nbsp;•&nbsp; Klik kanan + seret: putar kamera &nbsp;•&nbsp; Scroll: zoom<br>WASD / panah: geser kamera &nbsp;•&nbsp; 1–0: ganti alat &nbsp;•&nbsp; Q: gempa &nbsp;•&nbsp; G: gravitasi &nbsp;•&nbsp; W: angin &nbsp;•&nbsp; T: tantangan &nbsp;•&nbsp; P: jeda</p>
+    <button id="title-play">▶ &nbsp;Mulai Bermain</button>
+  </div>
+</div>
+
+<div id="paused">
+  <div class="card panel">
+    <h2>Jeda</h2>
+    <button id="paused-resume">▶ &nbsp;Lanjutkan</button>
+  </div>
+</div>
+
+<div id="result" class="panel">
+  <h2 id="result-title">Menara Bertahan!</h2>
+  <div class="big"><span id="result-score">0</span></div>
+  <div class="stats">
+    Tinggi menara: <b id="result-height">0.0 m</b><br>
+    Stabilitas: <b id="result-stability">0%</b><br>
+    Skor terbaik: <b id="result-best">0</b>
+  </div>
+  <div class="row">
+    <button id="result-again">🔁 &nbsp;Coba Lagi</button>
+    <button id="result-close" class="ghost">Tutup</button>
+  </div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "./lib/three.module.min.js",
+    "cannon-es": "./lib/cannon-es.js"
+  }
+}
+</script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
